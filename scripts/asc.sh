@@ -134,6 +134,19 @@ if [ "$PLATFORM" = macos ]; then
     || fail "the archived app is missing the app-sandbox entitlement (did someone delete the ad-hoc signing line?)"
 fi
 
+# Export compliance. Without ITSAppUsesNonExemptEncryption the uploaded build sits at "Missing
+# Compliance" and cannot be submitted for review until someone answers it in the web UI - so
+# refuse here, minutes in, rather than after an upload and Apple's processing. Read from the
+# archived app, not the source plist: build settings / xcodegen may rewrite it.
+ARCHIVED_APP="$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -name '*.app' | head -1)"
+[ -n "$ARCHIVED_APP" ] || fail "no .app found in the archive"
+if [ "$PLATFORM" = macos ]; then INFO_PLIST="$ARCHIVED_APP/Contents/Info.plist"; else INFO_PLIST="$ARCHIVED_APP/Info.plist"; fi
+case "$(plutil -extract ITSAppUsesNonExemptEncryption raw -o - "$INFO_PLIST" 2>/dev/null || true)" in
+  false) echo "export compliance: ITSAppUsesNonExemptEncryption = NO" ;;
+  true) echo "::warning title=Export compliance::ITSAppUsesNonExemptEncryption = YES - App Store Connect will need approved encryption documentation before this build can be submitted." ;;
+  *) fail "Info.plist has no ITSAppUsesNonExemptEncryption, so the build would be stuck at 'Missing Compliance'. Add <key>ITSAppUsesNonExemptEncryption</key><false/> (correct for apps that only use HTTPS / OS-provided crypto)." ;;
+esac
+
 # ---- 2. export (the step that really signs) -----------------------------
 # manageAppVersionAndBuildNumber=false disables the "bump the build number on export"
 # behaviour: left on, Xcode rewrites the build number we specified and the release is no

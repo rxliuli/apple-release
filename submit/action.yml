@@ -1,0 +1,63 @@
+name: 'Apple release · Submit for App Store review'
+description: 'Wait for an uploaded build to process, then create/adopt the App Store version, attach the build and submit it for review. API-only - runs on Linux.'
+
+# All the logic lives in scripts/submit.sh (runs locally too); this action is a pass-through.
+#
+# Kept separate from `asc` on purpose: it only talks to the App Store Connect API, so it runs on
+# ubuntu-latest while Apple processes the build (often 5-30 minutes) instead of holding a macOS
+# runner; and its failures (unanswered age rating questions, an unaccepted agreement, ...) are
+# fixed in the ASC web UI and retried with "Re-run failed jobs" - without rebuilding anything.
+
+inputs:
+  api-key:
+    description: 'App Store Connect API key (base64 of the .p8 contents)'
+    required: true
+  api-key-id:
+    description: 'App Store Connect API key id'
+    required: true
+  api-issuer:
+    description: 'App Store Connect API issuer id'
+    required: true
+  bundle-id:
+    description: "the app's bundle identifier"
+    required: true
+  platform:
+    description: 'macos or ios'
+    required: true
+  version:
+    description: 'version string (MARKETING_VERSION)'
+    required: true
+  build-number:
+    description: 'CFBundleVersion of the uploaded build; when empty it is derived from version as x*10000 + y*100 + z (same as asc)'
+    required: false
+    default: ''
+  release-notes:
+    description: "What's New text (English). Empty = fill only empty fields with 'Bug fixes and improvements.'"
+    required: false
+    default: ''
+  release:
+    description: "'true' actually submits; anything else is a read-only rehearsal that prints the plan"
+    required: false
+    default: 'false'
+  wait-minutes:
+    description: 'how long to wait for Apple to finish processing the build'
+    required: false
+    default: '60'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: wait for build → version → attach → submit for review
+      shell: bash
+      env:
+        BUNDLE_ID: ${{ inputs.bundle-id }}
+        PLATFORM: ${{ inputs.platform }}
+        VERSION: ${{ inputs.version }}
+        BUILD_NUMBER: ${{ inputs.build-number }}
+        RELEASE_NOTES: ${{ inputs.release-notes }}
+        RELEASE: ${{ inputs.release }}
+        WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        APPLE_API_KEY: ${{ inputs.api-key }}
+        APPLE_API_KEY_ID: ${{ inputs.api-key-id }}
+        APPLE_API_ISSUER: ${{ inputs.api-issuer }}
+      run: ${{ github.action_path }}/../scripts/submit.sh

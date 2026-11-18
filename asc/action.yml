@@ -1,5 +1,5 @@
 name: 'Apple release · App Store Connect'
-description: 'Archive → export → validate → (optionally) upload a macOS/iOS app to App Store Connect. Does not submit for review.'
+description: 'Archive → export → validate → (optionally) upload a macOS/iOS app to App Store Connect. Submitting for review is the separate submit action.'
 
 # All the logic lives in scripts/asc.sh: it runs both in CI and locally (locally you
 # just pass these inputs as environment variables), so there is no pipeline you can
