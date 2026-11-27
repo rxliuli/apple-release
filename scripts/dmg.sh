@@ -126,18 +126,43 @@ DMG_NAME="${DMG_NAME:-${APP_NAME}-macos.dmg}"
 DMG_PATH="$WORK_DIR/$DMG_NAME"
 rm -f "$DMG_PATH"
 
+CREATE_DMG_ARGS=(
+  --volname "$VOLUME_NAME"
+  --window-pos 200 120
+  --window-size 660 400
+  --icon-size 100
+  --icon "$(basename "$APP")" 180 170
+  --hide-extension "$(basename "$APP")"
+  --app-drop-link 480 170
+  --codesign "$IDENTITY"
+)
+
 echo "::group::create-dmg"
-create-dmg \
-  --volname "$VOLUME_NAME" \
-  --window-pos 200 120 \
-  --window-size 660 400 \
-  --icon-size 100 \
-  --icon "$(basename "$APP")" 180 170 \
-  --hide-extension "$(basename "$APP")" \
-  --app-drop-link 480 170 \
-  --codesign "$IDENTITY" \
-  "$DMG_PATH" \
-  "$APP"
+if ! create-dmg "${CREATE_DMG_ARGS[@]}" "$DMG_PATH" "$APP"; then
+  rm -f "$DMG_PATH" "$WORK_DIR"/rw.*."$DMG_NAME"
+  # macOS 27 runners (xcode-27) deprecated legacy `hdiutil create` (and HFS+); retry with
+  # APFS first to keep the Finder layout, then fall back to Apple's native `diskutil image
+  # create from` (DiskImages2) when `hdiutil create` fails outright in the VM.
+  echo "::warning::create-dmg (HFS+) failed; retrying with --filesystem APFS"
+  if ! create-dmg "${CREATE_DMG_ARGS[@]}" --filesystem APFS "$DMG_PATH" "$APP"; then
+    rm -f "$DMG_PATH" "$WORK_DIR"/rw.*."$DMG_NAME"
+    diskutil help image create from >/dev/null 2>&1 \
+      || fail "create-dmg failed and 'diskutil image create from' is unavailable on this macOS"
+    echo "::warning::create-dmg failed on this runner; falling back to 'diskutil image create from'"
+    STAGING="$WORK_DIR/dmg-staging"
+    rm -rf "$STAGING"
+    mkdir -p "$STAGING"
+    ditto "$APP" "$STAGING/$(basename "$APP")"
+    ln -s /Applications "$STAGING/Applications"
+    diskutil image create from \
+      --format UDZO \
+      --volumeName "$VOLUME_NAME" \
+      "$STAGING" \
+      "$DMG_PATH"
+    rm -rf "$STAGING"
+    codesign --force --sign "$IDENTITY" --timestamp "$DMG_PATH"
+  fi
+fi
 codesign --verify --verbose=2 "$DMG_PATH"
 echo "::endgroup::"
 
