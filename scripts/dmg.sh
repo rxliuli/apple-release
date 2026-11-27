@@ -138,30 +138,37 @@ CREATE_DMG_ARGS=(
 )
 
 echo "::group::create-dmg"
-if ! create-dmg "${CREATE_DMG_ARGS[@]}" "$DMG_PATH" "$APP"; then
-  rm -f "$DMG_PATH" "$WORK_DIR"/rw.*."$DMG_NAME"
-  # macOS 27 runners (xcode-27) deprecated legacy `hdiutil create` (and HFS+); retry with
-  # APFS first to keep the Finder layout, then fall back to Apple's native `diskutil image
-  # create from` (DiskImages2) when `hdiutil create` fails outright in the VM.
-  echo "::warning::create-dmg (HFS+) failed; retrying with --filesystem APFS"
-  if ! create-dmg "${CREATE_DMG_ARGS[@]}" --filesystem APFS "$DMG_PATH" "$APP"; then
+DMG_BUILT=false
+if create-dmg "${CREATE_DMG_ARGS[@]}" "$DMG_PATH" "$APP"; then
+  DMG_BUILT=true
+else
+  # Headless macOS runners (especially xcode-27 / macOS 27) frequently fail in Finder's
+  # AppleScript (`Can't get disk ... (-1728)`) or hit transient `hdiutil create` errors.
+  # Retry with --skip-jenkins (skips Finder styling while keeping the /Applications link,
+  # UDZO compression, and codesign), then fall back to single-step `hdiutil create`.
+  echo "::warning::create-dmg failed; retrying with --skip-jenkins"
+  for attempt in 1 2 3; do
     rm -f "$DMG_PATH" "$WORK_DIR"/rw.*."$DMG_NAME"
-    diskutil help image create from >/dev/null 2>&1 \
-      || fail "create-dmg failed and 'diskutil image create from' is unavailable on this macOS"
-    echo "::warning::create-dmg failed on this runner; falling back to 'diskutil image create from'"
-    STAGING="$WORK_DIR/dmg-staging"
-    rm -rf "$STAGING"
-    mkdir -p "$STAGING"
-    ditto "$APP" "$STAGING/$(basename "$APP")"
-    ln -s /Applications "$STAGING/Applications"
-    diskutil image create from \
-      --format UDZO \
-      --volumeName "$VOLUME_NAME" \
-      "$STAGING" \
-      "$DMG_PATH"
-    rm -rf "$STAGING"
-    codesign --force --sign "$IDENTITY" --timestamp "$DMG_PATH"
-  fi
+    sleep 2
+    if create-dmg "${CREATE_DMG_ARGS[@]}" --skip-jenkins "$DMG_PATH" "$APP"; then
+      DMG_BUILT=true
+      break
+    fi
+    echo "::warning::create-dmg --skip-jenkins attempt ${attempt}/3 failed"
+  done
+fi
+
+if [ "$DMG_BUILT" != true ]; then
+  rm -f "$DMG_PATH" "$WORK_DIR"/rw.*."$DMG_NAME"
+  echo "::warning::create-dmg failed after retries; falling back to direct hdiutil create"
+  STAGING="$WORK_DIR/dmg-staging"
+  rm -rf "$STAGING"
+  mkdir -p "$STAGING"
+  ditto "$APP" "$STAGING/$(basename "$APP")"
+  ln -s /Applications "$STAGING/Applications"
+  hdiutil create -volname "$VOLUME_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG_PATH"
+  rm -rf "$STAGING"
+  codesign --force --sign "$IDENTITY" --timestamp "$DMG_PATH"
 fi
 codesign --verify --verbose=2 "$DMG_PATH"
 echo "::endgroup::"
