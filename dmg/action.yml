@@ -25,7 +25,7 @@ inputs:
     description: 'App Store Connect API issuer id'
     required: true
   project:
-    description: 'path to the .xcodeproj'
+    description: 'path to the .xcodeproj (or .xcodeproj/project.xcproj)'
     required: true
   scheme:
     description: 'scheme name'

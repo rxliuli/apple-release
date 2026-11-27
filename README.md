@@ -132,7 +132,7 @@ scripts/asc.sh
 | --- | --- |
 | `certificate-base64` / `certificate-password` | A **bundle** `.p12` — development / distribution / installer / Developer ID identities can all live in one file, shared across repos, so adding an app doesn't mean managing more certificates. |
 | `api-key` / `api-key-id` / `api-issuer` | App Store Connect API key. The key needs the **Admin** role — cloud signing requires it. |
-| `project` / `scheme` / `working-directory` | Project and scheme. |
+| `project` / `scheme` / `working-directory` | Project and scheme. Supports both legacy `project.pbxproj` and Xcode 27+'s JSON `project.xcproj` (passing `App.xcodeproj` or `App.xcodeproj/project.xcproj`). For `project.xcproj`, omit the `xcodegen generate` step and use `runs-on: xcode-27` until `macos-latest` ships Xcode 27+. |
 | `platform` | `macos` or `ios`. |
 | `version` / `build-number` | `build-number` defaults to `x*10000 + y*100 + z` derived from `version`. |
 | `team-id` | Apple Developer Team ID. |

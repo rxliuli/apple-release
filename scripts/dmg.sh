@@ -39,6 +39,28 @@ fail() {
   exit 1
 }
 
+# Accept either `App.xcodeproj` or `App.xcodeproj/project.xcproj` (matching version-check);
+# xcodebuild -project expects the outer .xcodeproj bundle.
+PROJECT="${PROJECT%/}"
+case "$PROJECT" in
+  *.xcodeproj/project.xcproj) PROJECT="${PROJECT%/project.xcproj}" ;;
+esac
+[ -d "$PROJECT" ] || fail "project not found: ${PROJECT}"
+
+# Xcode's JSON project format (project.xcproj, introduced in Xcode 27.2) requires Xcode 27+.
+# Fail fast instead of letting an older runner (e.g. macos-latest / Xcode 26) emit a cryptic
+# project-open error.
+if [ -f "${PROJECT}/project.xcproj" ]; then
+  XCODE_VERSION="$(xcodebuild -version 2>/dev/null | awk '/^Xcode / { print $2 }' || true)"
+  XCODE_MAJOR="${XCODE_VERSION%%.*}"
+  case "$XCODE_MAJOR" in
+    '' | *[!0-9]*) XCODE_MAJOR=0 ;;
+  esac
+  if [ "$XCODE_MAJOR" -lt 27 ]; then
+    fail "${PROJECT} uses Xcode's JSON project format (project.xcproj), which requires Xcode 27+, but this runner has Xcode ${XCODE_VERSION:-unknown}. Use 'runs-on: xcode-27' or select Xcode 27+ via DEVELOPER_DIR."
+  fi
+fi
+
 # The build number shares the same formula as the Flutter line, so no repo keeps its own copy
 if [ -z "${BUILD_NUMBER:-}" ]; then
   IFS='.' read -r major minor patch <<<"$VERSION"
